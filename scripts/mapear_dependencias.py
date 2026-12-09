@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import csv
+import argparse
 import re
+import unicodedata
 from collections import defaultdict
 from pathlib import Path
 
@@ -16,11 +18,29 @@ MODELOS = {
 PASTA_SAIDA = RAIZ / "saidas"
 
 
+def selecionar_modelos(nome_bi: str | None) -> dict[str, Path]:
+    """Retorna o conjunto legado ou um único BI solicitado."""
+    if nome_bi is None:
+        return MODELOS
+
+    pasta_bi = RAIZ / nome_bi
+    if not pasta_bi.is_dir():
+        raise FileNotFoundError(
+            f"Pasta do BI não encontrada: {pasta_bi}"
+        )
+
+    return {nome_bi: pasta_bi}
+
+
 RE_MEASURE = re.compile(
     r"""^\s*measure\s+(?:'((?:''|[^'])*)'|([^=]+?))\s*=\s*(.*)$"""
 )
 
 RE_REFERENCIA = re.compile(r"\[([^\[\]]+)\]")
+
+
+def normalizar_nome(nome: str) -> str:
+    return unicodedata.normalize("NFC", nome).strip().casefold()
 
 
 def localizar_semantic_model(pasta_bi: Path) -> Path:
@@ -140,20 +160,19 @@ def extrair_modelo(semantic_model: Path) -> dict[str, dict]:
 def identificar_dependencias(
     medidas: dict[str, dict],
 ) -> dict[str, set[str]]:
-    nomes_medidas = set(medidas)
+    indice = {normalizar_nome(nome): nome for nome in medidas}
+    if len(indice) != len(medidas):
+        raise ValueError("Nomes de medidas ambíguos após normalização NFC/casefold")
 
     dependencias = {}
 
     for nome, dados in medidas.items():
-        referencias = set(
-            RE_REFERENCIA.findall(dados["dax"])
-        )
-
         deps = {
-            ref
-            for ref in referencias
-            if ref in nomes_medidas and ref != nome
+            indice[normalizar_nome(ref)]
+            for ref in RE_REFERENCIA.findall(dados["dax"])
+            if normalizar_nome(ref) in indice
         }
+        deps.discard(nome)
 
         dependencias[nome] = deps
 
@@ -303,11 +322,20 @@ def salvar_resultados(
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Mapeia dependências entre medidas Power BI."
+    )
+    parser.add_argument(
+        "--bi",
+        help="Audita somente a pasta de BI informada.",
+    )
+    args = parser.parse_args()
+
     print("=" * 70)
     print("MAPA DE DEPENDÊNCIAS DE MEDIDAS")
     print("=" * 70)
 
-    for nome_modelo, pasta in MODELOS.items():
+    for nome_modelo, pasta in selecionar_modelos(args.bi).items():
         semantic_model = localizar_semantic_model(pasta)
 
         medidas = extrair_modelo(semantic_model)

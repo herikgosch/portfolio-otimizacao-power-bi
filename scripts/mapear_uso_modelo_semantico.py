@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import csv
+import argparse
 import re
 from collections import defaultdict
 from pathlib import Path
@@ -14,6 +15,20 @@ MODELOS = {
 }
 
 PASTA_SAIDA = RAIZ / "saidas"
+
+
+def selecionar_modelos(nome_bi: str | None) -> dict[str, Path]:
+    """Retorna os modelos legados ou somente o BI solicitado."""
+    if nome_bi is None:
+        return MODELOS
+
+    pasta_bi = RAIZ / nome_bi
+    if not pasta_bi.is_dir():
+        raise FileNotFoundError(
+            f"Pasta do BI não encontrada: {pasta_bi}"
+        )
+
+    return {nome_bi: pasta_bi}
 
 
 RE_REFERENCIA_COLCHETES = re.compile(
@@ -207,6 +222,15 @@ def salvar_resultados(
     ocorrencias: dict[str, set[str]],
 ) -> None:
     linhas = []
+    campos = [
+        "medida",
+        "usada_no_relatorio",
+        "qtd_dependentes_diretos",
+        "referenciada_no_modelo_semantico",
+        "qtd_referencias_modelo",
+        "referencias_modelo",
+        "status_final_preliminar",
+    ]
 
     for medida in sorted(
         candidatas,
@@ -259,7 +283,7 @@ def salvar_resultados(
     ) as f:
         writer = csv.DictWriter(
             f,
-            fieldnames=linhas[0].keys(),
+            fieldnames=campos,
             delimiter=";",
         )
 
@@ -285,7 +309,7 @@ def salvar_resultados(
     ) as f:
         writer = csv.DictWriter(
             f,
-            fieldnames=linhas[0].keys(),
+            fieldnames=campos,
             delimiter=";",
         )
 
@@ -309,11 +333,20 @@ def salvar_resultados(
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Mapeia referências de medidas em objetos do modelo."
+    )
+    parser.add_argument(
+        "--bi",
+        help="Audita somente a pasta de BI informada.",
+    )
+    args = parser.parse_args()
+
     print("=" * 70)
     print("USO DE MEDIDAS EM OUTROS OBJETOS DO MODELO")
     print("=" * 70)
 
-    for nome_modelo, pasta_bi in MODELOS.items():
+    for nome_modelo, pasta_bi in selecionar_modelos(args.bi).items():
         print()
         print(nome_modelo)
         print("-" * 60)

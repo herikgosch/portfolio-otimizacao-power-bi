@@ -42,6 +42,15 @@ ETAPAS_AUDITORIA = [
 ]
 
 
+ETAPAS_AUDITORIA_INDIVIDUAL = [
+    ("Mapear dependências", "mapear_dependencias.py"),
+    ("Mapear uso nos relatórios", "mapear_uso_relatorio.py"),
+    ("Mapear uso no modelo semântico", "mapear_uso_modelo_semantico.py"),
+    ("Consolidar auditoria individual", "consolidar_auditoria_individual.py"),
+    ("Classificar limpeza individual", "classificar_limpeza_individual.py"),
+]
+
+
 def executar_script(
     titulo: str,
     nome_script: str,
@@ -128,6 +137,95 @@ def executar_auditoria() -> None:
     print(
         "Resultado principal:\n"
         f"{RAIZ / 'saidas' / 'plano_limpeza_medidas.csv'}"
+    )
+
+
+def validar_estrutura_bi_individual(nome_bi: str) -> tuple[Path, Path]:
+    """Valida os artefatos necessários sem usar o arquivo .pbip como fonte."""
+    pasta_bi = RAIZ / nome_bi
+    if not pasta_bi.is_dir():
+        raise FileNotFoundError(f"Pasta do BI não encontrada: {pasta_bi}")
+
+    reports = [
+        item for item in pasta_bi.iterdir()
+        if item.is_dir() and item.name.endswith(".Report")
+    ]
+    semantic_models = [
+        item for item in pasta_bi.iterdir()
+        if item.is_dir() and item.name.endswith(".SemanticModel")
+    ]
+
+    problemas = []
+    if len(reports) != 1:
+        problemas.append(
+            f"Esperada exatamente 1 pasta *.Report; encontradas: {len(reports)}."
+        )
+    if len(semantic_models) != 1:
+        problemas.append(
+            "Esperada exatamente 1 pasta *.SemanticModel; "
+            f"encontradas: {len(semantic_models)}."
+        )
+
+    report = reports[0] if len(reports) == 1 else None
+    semantic_model = semantic_models[0] if len(semantic_models) == 1 else None
+
+    if semantic_model is not None:
+        arquivos_tmdl = list(semantic_model.rglob("*.tmdl"))
+        if not arquivos_tmdl:
+            problemas.append(
+                "Nenhum arquivo *.tmdl encontrado no SemanticModel."
+            )
+    else:
+        arquivos_tmdl = []
+
+    if report is not None:
+        arquivos_relatorio = [
+            arquivo for arquivo in report.rglob("*")
+            if arquivo.is_file()
+            and arquivo.suffix.lower() in {".json", ".pbir"}
+        ]
+        if not arquivos_relatorio:
+            problemas.append(
+                "Nenhum arquivo *.json ou *.pbir encontrado no Report."
+            )
+    else:
+        arquivos_relatorio = []
+
+    if problemas:
+        detalhes = "\n".join(f"- {problema}" for problema in problemas)
+        raise SystemExit(
+            "Estrutura incompleta para auditoria individual em "
+            f"{pasta_bi}:\n{detalhes}\n"
+            "A auditoria foi abortada sem gerar ou alterar arquivos."
+        )
+
+    print(f"SemanticModel encontrado: {semantic_model}")
+    print(f"Report encontrado: {report}")
+    print(f"Arquivos TMDL encontrados: {len(arquivos_tmdl)}")
+    print(f"Arquivos JSON/PBIR encontrados: {len(arquivos_relatorio)}")
+    return semantic_model, report
+
+
+def executar_auditoria_individual(nome_bi: str) -> None:
+    print()
+    print("#" * 80)
+    print(f"AUDITORIA INDIVIDUAL DE MEDIDAS POWER BI: {nome_bi}")
+    print("#" * 80)
+    print()
+    print("VALIDAR ESTRUTURA")
+    print("-" * 80)
+    validar_estrutura_bi_individual(nome_bi)
+
+    for titulo, script in ETAPAS_AUDITORIA_INDIVIDUAL:
+        executar_script(titulo, script, "--bi", nome_bi)
+
+    print()
+    print("#" * 80)
+    print("AUDITORIA INDIVIDUAL CONCLUÍDA COM SUCESSO")
+    print("#" * 80)
+    print(
+        "Resultado principal:\n"
+        f"{RAIZ / 'saidas' / f'plano_limpeza_individual_{nome_bi}.csv'}"
     )
 
 
@@ -271,6 +369,14 @@ def main() -> None:
         ),
     )
 
+    parser.add_argument(
+        "--bi",
+        help=(
+            "Executa a auditoria individual somente para a pasta de BI "
+            "informada; permitido apenas com --auditar."
+        ),
+    )
+
     grupo.add_argument(
         "--teste-n1",
         action="store_true",
@@ -347,8 +453,21 @@ def main() -> None:
 
     args = parser.parse_args()
 
+    if args.bi:
+        nome_bi = Path(args.bi)
+        if nome_bi.name != args.bi or args.bi in {".", ".."}:
+            parser.error("--bi deve informar somente o nome de uma pasta de BI.")
+        if not args.auditar:
+            parser.error(
+                "--bi é permitido somente com --auditar. "
+                "Os fluxos N1/N2/N3/N4 não aceitam auditoria individual."
+            )
+
     if args.auditar:
-        executar_auditoria()
+        if args.bi:
+            executar_auditoria_individual(args.bi)
+        else:
+            executar_auditoria()
 
     elif args.teste_n1:
         executar_teste_n1()
