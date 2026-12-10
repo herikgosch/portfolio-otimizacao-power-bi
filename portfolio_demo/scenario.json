@@ -1,0 +1,17 @@
+{
+  "dependencies": {
+    "Receita Dashboard": ["Receita Liquida"],
+    "Receita Liquida": ["Receita Bruta", "Desconto"],
+    "Receita Bruta": [],
+    "Desconto": [],
+    "Planejado": ["Meta Base"],
+    "Meta Base": [],
+    "Legado A": ["Legado B"],
+    "Legado B": ["Legado A"],
+    "Indicador Antigo": [],
+    "Revisao Externa": []
+  },
+  "report_roots": ["Receita Dashboard"],
+  "protected": ["Planejado"],
+  "review": ["Revisao Externa"]
+}
